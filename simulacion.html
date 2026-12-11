@@ -28,9 +28,12 @@ main{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;padding:16px;max-widt
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 button{background:var(--bg);color:var(--tx);border:2px solid var(--c);border-radius:8px;padding:10px;font:inherit;cursor:pointer}
 button:hover{background:#334155}
+.manual{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:10px;align-items:center}
+.manual input{width:100%;background:var(--bg);color:var(--tx);border:1px solid #475569;border-radius:8px;padding:9px 10px;font:inherit}
+.manual button{--c:#38bdf8;padding:9px 14px;font-weight:600}
 .al{padding:8px 10px;border-radius:8px;background:var(--bg);margin-bottom:6px;border-left:6px solid var(--c);font-size:14px}
 </style></head><body>
-<header><div><h1>Monitor de anomalías eléctricas</h1><div class="mut">Detector PIC16F887 · maqueta de edificio</div></div>
+<header><div><h1>Monitor de anomalías eléctricas</h1><div class="mut">Detector · maqueta de edificio</div></div>
 <span class="badge" id="modo"></span></header>
 <main>
 <section><div class="panel"><h2>EDIFICIO</h2><div id="edificio"></div>
@@ -40,25 +43,28 @@ button:hover{background:#334155}
 <div class="btns" id="btns">
 <button style="--c:var(--s0)" onclick="fijar(0)">1 · Bajo</button><button style="--c:var(--s1)" onclick="fijar(1)">2 · Normal</button>
 <button style="--c:var(--s2)" onclick="fijar(2)">3 · Alto</button><button style="--c:var(--s3)" onclick="fijar(3)">4 · Anómala</button></div>
-<p class="mut" id="ayuda" hidden>Teclado: <b>1–4</b> cambia el estado · <b>flechas</b> eligen llave y piso · <b>Espacio</b> pausa la simulación.</p></div>
+<div class="manual" id="manual">
+<input type="number" id="in-ma" placeholder="Corriente (mA)" step="1">
+<input type="number" id="in-t" placeholder="Temp (°C)" step="0.1">
+<button onclick="enviarManual()">Enviar</button></div>
+<p class="mut" id="ayuda" hidden>Teclado: <b>1–4</b> cambia el estado · <b>flechas</b> eligen llave y piso · <b>Espacio</b> pausa.</p></div>
 <div class="panel"><h2>ALERTAS ACTIVAS</h2><div id="alertas"></div></div>
 </section></main>
 <script>
 // ---------- CONFIGURACIÓN ----------
-const EDIFICIO=[4,3,3];   // llaves por piso (piso 1 = planta baja). AJÚSTALO a tu maqueta
-const FIREBASE_URL="";    // vacío = simulación. Ej: "https://TU-PROYECTO-default-rtdb.firebaseio.com"
-// En vivo, la base debe tener: /ultimo/p{piso}_{punto} = {mA:850, t:31.2, s:1, ts:<ms>}
+const EDIFICIO=[4,3,3];
+const FIREBASE_URL="https://monitor-anomaliasimulacion-knz-default-rtdb.firebaseio.com";
 const ESTADOS=["BAJO","NORMAL","ALTO","ANÓMALA"];
-const RANGOS=[[40,190,15,20],[300,900,20,25],[1000,1450,25,35],[1500,2200,35,45]]; // mA mín/máx, °C mín/máx por estado
-const MOSTRAR_BOTONES=true; // false = oculta los botones (las teclas 1–4 siguen funcionando)
+const RANGOS=[[40,190,15,20],[300,900,20,25],[1000,1450,25,35],[1500,2200,35,45]];
+const MOSTRAR_BOTONES=true;
 // ---------- DATOS ----------
 const $=id=>document.getElementById(id), key=(p,k)=>`p${p}_${k}`;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const gen=s=>{const r=RANGOS[s];return{mA:Math.round(rnd(r[0],r[1])),t:+rnd(r[2],r[3]).toFixed(1),s,ts:Date.now()}};
 const vivo=!!FIREBASE_URL; let auto=true, sel={p:1,k:1}; const datos={};
-if(!vivo)EDIFICIO.forEach((n,i)=>{for(let k=1;k<=n;k++)datos[key(i+1,k)]=gen(1)});
 const jit=d=>{const r=RANGOS[d.s],c=(v,a,b)=>Math.min(b,Math.max(a,v));return{mA:Math.round(c(d.mA+rnd(-25,25),r[0],r[1])),t:+c(d.t+rnd(-.3,.3),r[2],r[3]).toFixed(1),s:d.s,ts:Date.now()}};
-const est=d=>!d?"x":(d.ts&&Date.now()-d.ts>120000?"x":d.s); // sin lectura en 2 min = sin datos
+const est=d=>!d?"x":(d.ts&&Date.now()-d.ts>600000?"x":d.s);
+const clasificar=(mA,t)=>(mA>=1500||t>=35)?3:(mA>=1000||t>=25)?2:(mA<250)?0:1;
 // ---------- PANTALLA ----------
 function pintar(){
  let h="";
@@ -75,21 +81,46 @@ function pintar(){
 function elegir(p,k){sel={p,k};pintar()}
 function mover(dp,dk){let p=Math.min(EDIFICIO.length,Math.max(1,sel.p+dp));let k=sel.k+dk;
  k=Math.min(EDIFICIO[p-1],Math.max(1,k));sel={p,k};pintar()}
-function fijar(s){if(vivo)return;datos[key(sel.p,sel.k)]=gen(s);pintar()}
+function publicar(id,obj){
+ datos[id]=obj;pintar();
+ if(vivo)fetch(`${FIREBASE_URL}/ultimo/${id}.json`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)});
+}
+function fijar(s){publicar(key(sel.p,sel.k),gen(s))}
+function enviarManual(){
+ const mA=parseFloat($("in-ma").value),t=parseFloat($("in-t").value);
+ if(isNaN(mA)||isNaN(t))return;
+ publicar(key(sel.p,sel.k),{mA:Math.round(mA),t:+t.toFixed(1),s:clasificar(mA,t),ts:Date.now()});
+}
+function inicializarNube(){
+ const inicial={};
+ EDIFICIO.forEach((n,i)=>{for(let k=1;k<=n;k++)inicial[key(i+1,k)]=gen(1)});
+ Object.assign(datos,inicial);pintar();
+ fetch(`${FIREBASE_URL}/ultimo.json`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(inicial)});
+}
 addEventListener("keydown",e=>{
+ if(document.activeElement.tagName==="INPUT")return;
  const m={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[1,0],ArrowDown:[-1,0]}[e.key];
  if(m){e.preventDefault();mover(...m);return}
  if(e.key==" "){e.preventDefault();auto=!auto;return}
  if(e.key>="1"&&e.key<="4")fijar(+e.key-1)});
 // ---------- ARRANQUE ----------
 if(vivo){
- $("modo").textContent="EN VIVO";$("modo").style.background="var(--s1)";$("btns").hidden=true;
- $("ayuda").innerHTML="Mostrando las lecturas que envía el PIC. <b>Flechas</b> eligen llave y piso.";
- const es=new EventSource(FIREBASE_URL+"/ultimo.json"); // Firebase Realtime Database (REST streaming)
- const rec=ev=>{const{path,data}=JSON.parse(ev.data),sg=path.split("/").filter(Boolean);
-  if(!sg.length)Object.assign(datos,data||{});else if(sg.length==1)datos[sg[0]]=data;else(datos[sg[0]]=datos[sg[0]]||{})[sg[1]]=data;pintar()};
+ $("modo").textContent="EN VIVO";$("modo").style.background="var(--s1)";
+ $("btns").hidden=!MOSTRAR_BOTONES;$("manual").hidden=!MOSTRAR_BOTONES;
+ const es=new EventSource(FIREBASE_URL+"/ultimo.json");
+ const rec=ev=>{
+  const{path,data}=JSON.parse(ev.data),sg=path.split("/").filter(Boolean);
+  if(!sg.length){if(!data){inicializarNube();return}Object.assign(datos,data)}
+  else if(sg.length==1)datos[sg[0]]=data;
+  else(datos[sg[0]]=datos[sg[0]]||{})[sg[1]]=data;
+  pintar();
+ };
  es.addEventListener("put",rec);es.addEventListener("patch",rec);
- setInterval(pintar,5000);
+ setInterval(()=>{
+  if(!auto)return;
+  for(const k in datos){if(datos[k]&&datos[k].s===1)datos[k]=jit(datos[k])}
+  pintar();
+ },1500);
 }else{
  $("modo").hidden=true;$("btns").hidden=!MOSTRAR_BOTONES;
  setInterval(()=>{if(auto){for(const k in datos)datos[k]=jit(datos[k]);pintar()}},1000);
