@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control Remoto · Monitor</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--tx:#e2e8f0;--mut:#94a3b8;--s0:#3b82f6;--s1:#22c55e;--s2:#f59e0b;--s3:#ef4444;--sx:#475569}
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid #334155}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--mut);font-weight:600}
+.mut{color:var(--mut);font-size:13px}
+.badge{padding:3px 12px;border-radius:99px;font-size:12px;font-weight:700;background:var(--s0)}
+main{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;padding:16px;max-width:1100px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border-radius:12px;padding:14px;margin-bottom:16px}
+.piso{display:flex;gap:8px;margin-bottom:8px}
+.pl{width:62px;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--bg);border-radius:8px;color:var(--mut);font-size:13px}
+.llave{flex:1;min-width:0;border:2px solid transparent;border-left:6px solid var(--c);border-radius:8px;padding:8px;cursor:pointer;background:var(--bg)}
+.llave[data-s="0"]{--c:var(--s0)}.llave[data-s="1"]{--c:var(--s1)}.llave[data-s="2"]{--c:var(--s2)}.llave[data-s="3"]{--c:var(--s3);animation:p 1s infinite}.llave[data-s="x"]{--c:var(--sx)}
+.llave.sel{border-color:var(--tx);border-left-color:var(--c)}
+.llave b{font-size:12px;color:var(--mut)}.llave span{display:block;font-size:17px;font-weight:700}
+@keyframes p{50%{box-shadow:0 0 14px var(--s3)}}
+.big{font-size:36px;font-weight:800;margin:4px 0}
+.g{display:flex;gap:24px;font-size:15px;margin:8px 0}.g b{font-size:30px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+button{background:var(--bg);color:var(--tx);border:2px solid var(--c);border-radius:8px;padding:10px;font:inherit;cursor:pointer}
+button:hover{background:#334155}
+.manual{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:10px;align-items:center}
+.manual input{width:100%;background:var(--bg);color:var(--tx);border:1px solid #475569;border-radius:8px;padding:9px 10px;font:inherit}
+.manual button{--c:#38bdf8;padding:9px 14px;font-weight:600}
+.al{padding:8px 10px;border-radius:8px;background:var(--bg);margin-bottom:6px;border-left:6px solid var(--c);font-size:14px}
+</style></head><body>
+<header><div><h1>Control Remoto · Maqueta</h1><div class="mut">Envío en vivo a pantalla principal</div></div>
+<span class="badge">CONTROL REMOTO</span></header>
+<main>
+<section><div class="panel"><h2>1. ELIGE LA LLAVE</h2><div id="edificio"></div></div></section>
+<section>
+<div class="panel"><h2>2. MODIFICAR VALORES</h2><div id="det"></div>
+<div class="btns">
+<button style="--c:var(--s0)" onclick="fijar(0)">1 · Bajo</button><button style="--c:var(--s1)" onclick="fijar(1)">2 · Normal</button>
+<button style="--c:var(--s2)" onclick="fijar(2)">3 · Alto</button><button style="--c:var(--s3)" onclick="fijar(3)">4 · Anómala</button></div>
+<div class="manual">
+<input type="number" id="in-ma" placeholder="Corriente (mA)" step="1">
+<input type="number" id="in-t" placeholder="Temp (°C)" step="0.1">
+<button onclick="enviarManual()">Enviar</button></div>
+<div style="margin-top:10px"><button style="--c:#64748b;width:100%" onclick="resetearTodo()">Restaurar todas a Normal</button></div>
+</div>
+<div class="panel"><h2>ALERTAS ACTIVAS</h2><div id="alertas"></div></div>
+</section></main>
+<script>
+// ---------- CONFIGURACIÓN ----------
+const EDIFICIO=[4,3,3];
+const FIREBASE_URL="https://monitor-anomaliasimulacion-knz-default-rtdb.firebaseio.com";
+const ESTADOS=["BAJO","NORMAL","ALTO","ANÓMALA"];
+const RANGOS=[[40,190,15,20],[300,900,20,25],[1000,1450,25,35],[1500,2200,35,45]];
+// ---------- DATOS ----------
+const $=id=>document.getElementById(id), key=(p,k)=>`p${p}_${k}`;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const gen=s=>{const r=RANGOS[s];return{mA:Math.round(rnd(r[0],r[1])),t:+rnd(r[2],r[3]).toFixed(1),s,ts:Date.now()}};
+let sel={p:1,k:1}; const datos={};
+const est=d=>!d?"x":(d.ts&&Date.now()-d.ts>600000?"x":d.s);
+const clasificar=(mA,t)=>(mA>=1500||t>=35)?3:(mA>=1000||t>=25)?2:(mA<250)?0:1;
+// ---------- PANTALLA ----------
+function pintar(){
+ let h="";
+ for(let p=EDIFICIO.length;p>=1;p--){h+=`<div class="piso"><div class="pl">Piso ${p}</div>`;
+  for(let k=1;k<=EDIFICIO[p-1];k++){const d=datos[key(p,k)];
+   h+=`<div class="llave${p==sel.p&&k==sel.k?" sel":""}" data-s="${est(d)}" onclick="elegir(${p},${k})"><b>Llave ${p}.${k}</b><span>${d?d.mA+" mA":"—"}</span><small class="mut">${d?d.t+" °C":"sin datos"}</small></div>`}
+  h+="</div>"}
+ $("edificio").innerHTML=h;
+ const d=datos[key(sel.p,sel.k)],s=est(d);
+ $("det").innerHTML=`<div class="mut">Llave ${sel.p}.${sel.k} · Piso ${sel.p}</div><div class="big" style="color:var(--s${s})">${s=="x"?"SIN DATOS":ESTADOS[s]}</div>`+(d?`<div class="g"><div><b>${d.mA}</b> mA</div><div><b>${d.t}</b> °C</div></div><div class="mut">Última lectura: ${new Date(d.ts).toLocaleTimeString()}</div>`:"");
+ const al=Object.entries(datos).filter(([k,d])=>est(d)>=2).sort((a,b)=>b[1].s-a[1].s);
+ $("alertas").innerHTML=al.length?al.map(([k,d])=>`<div class="al" style="--c:var(--s${d.s})"><b>Llave ${k.slice(1).replace("_",".")}</b> · ${ESTADOS[d.s]} · ${d.mA} mA · ${d.t} °C</div>`).join(""):'<div class="mut">Sin alertas activas</div>';
+}
+function elegir(p,k){sel={p,k};pintar()}
+function publicar(id,obj){
+ datos[id]=obj;pintar();
+ fetch(`${FIREBASE_URL}/ultimo/${id}.json`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)});
+}
+function fijar(s){publicar(key(sel.p,sel.k),gen(s))}
+function enviarManual(){
+ const mA=parseFloat($("in-ma").value),t=parseFloat($("in-t").value);
+ if(isNaN(mA)||isNaN(t))return;
+ publicar(key(sel.p,sel.k),{mA:Math.round(mA),t:+t.toFixed(1),s:clasificar(mA,t),ts:Date.now()});
+}
+function resetearTodo(){
+ const inicial={};
+ EDIFICIO.forEach((n,i)=>{for(let k=1;k<=n;k++)inicial[key(i+1,k)]=gen(1)});
+ Object.assign(datos,inicial);pintar();
+ fetch(`${FIREBASE_URL}/ultimo.json`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(inicial)});
+}
+// ---------- SINCRONIZACIÓN ----------
+const es=new EventSource(FIREBASE_URL+"/ultimo.json");
+const rec=ev=>{
+ const{path,data}=JSON.parse(ev.data),sg=path.split("/").filter(Boolean);
+ if(!sg.length){if(!data){resetearTodo();return}Object.assign(datos,data)}
+ else if(sg.length==1)datos[sg[0]]=data;
+ else(datos[sg[0]]=datos[sg[0]]||{})[sg[1]]=data;
+ pintar();
+};
+es.addEventListener("put",rec);es.addEventListener("patch",rec);
+pintar();
+</script></body></html>
